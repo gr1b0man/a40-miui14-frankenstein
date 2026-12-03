@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+WORKDIR="$(pwd)/work"
+OUTDIR="$(pwd)/out"
+TOOLS="$(pwd)/tools"
+PATCHES="$(pwd)/patches"
+
+mkdir -p "$WORKDIR/los" "$WORKDIR/gsi" "$WORKDIR/mnt" "$WORKDIR/sdat" "$OUTDIR"
+
+echo "=== 1. Скачиваем базу LOS 20 ==="
+curl -fL --retry 3 -o "$WORKDIR/los.zip" "$LOS_URL"
+
+echo "=== 2. Скачиваем MysticGSI ==="
+curl -fL --retry 3 -A "Mozilla/5.0" -o "$WORKDIR/gsi_archive" "$GSI_URL"
+
+FILE_TYPE=$(file -b "$WORKDIR/gsi_archive")
+echo "Тип скачанного GSI: $FILE_TYPE"
+if echo "$FILE_TYPE" | grep -qi "HTML"; then
+  echo "ОШИБКА: вместо образа скачалась HTML-страница! Проверь прямую ссылку."
+  exit 1
+fi
+
+echo "=== 3. Распаковываем GSI ==="
+if echo "$FILE_TYPE" | grep -qi "XZ compressed"; then
+  mv "$WORKDIR/gsi_archive" "$WORKDIR/gsi/gsi.img.xz"
+  xz -d -T0 "$WORKDIR/gsi/gsi.img.xz"
+elif echo "$FILE_TYPE" | grep -qi "7-zip"; then
+  7z x "$WORKDIR/gsi_archive" -o"$WORKDIR/gsi" -y
+elif echo "$FILE_TYPE" | grep -qi "Zip archive"; then
+  unzip -o "$WORKDIR/gsi_archive" -d "$WORKDIR/gsi"
+elif echo "$FILE_TYPE" | grep -qi "gzip compressed"; then
+  mv "$WORKDIR/gsi_archive" "$WORKDIR/gsi/gsi.img.gz"
+  gzip -d "$WORKDIR/gsi/gsi.img.gz"
+else
+  mv "$WORKDIR/gsi_archive" "$WORKDIR/gsi/gsi.img"
+fi
+rm -f "$WORKDIR/gsi_archive"
+
+GSI_IMG=$(find "$WORKDIR/gsi" -maxdepth 3 -type f -name "*.img" | head -n 1)
+if [ -z "$GSI_IMG" ]; then
+  echo "ОШИБКА: .img файл внутри архива GSI не найден!"
+  ls -la "$WORKDIR/gsi"
+  exit 1
+fi
+echo "Найден образ GSI: $GSI_IMG"
+
+if file -b "$GSI_IMG" | grep -qi "Android sparse image"; then
+  echo "Конвертируем sparse -> raw..."
+  simg2img "$GSI_IMG" "$WORKDIR/system_raw.img"
+  rm -f "$GSI_IMG"
+else
+  mv "$GSI_IMG" "$WORKDIR/system_raw.img"
+fi
+
+FS_TYPE=$(file -b "$WORKDIR/system_raw.img")
+echo "Файловая система GSI: $FS_TYPE"
+
+if echo "$FS_TYPE" | grep -qi "EROFS"; then
+  echo "Обнаружен EROFS! Извлекаем и пересобираем в EXT4 для ядра Eureka..."
+  mkdir -p "$WORKDIR/erofs_ext"
+  sudo fsck.erofs --extract="$WORKDIR/erofs_ext" "$WORKDIR/system_raw.img"
+  rm -f "$WORKDIR/system_raw.img"
+
+  # Создаём EXT4 образ на 5.2 ГБ с запасом, потом ужмём
+  truncate -s 5200M "$WORKDIR/system.img"
+  mkfs.ext4 -F -L system "$WORKDIR/system.img"
+  sudo mount -o loop,rw "$WORKDIR/system.img" "$WORKDIR/mnt"
+  sudo cp -a "$WORKDIR/erofs_ext/." "$WORKDIR/mnt/"
+  sudo rm -rf "$WORKDIR/erofs_ext"
+else
+  mv "$WORKDIR/system_raw.img" "$WORKDIR/system.img"
+  e2fsck -fy "$WORKDIR/system.img" || true
+  # Расширяем немного на случай модификаций
+  resize2fs "$WORKDIR/system.img" 5200M || true
+  sudo mount -o loop,rw "$WORKDIR/system.img" "$WORKDIR/mnt"
+fi
+
+# Определяем корень системы (SAR)
+if [ -f "$WORKDIR/mnt/system/build.prop" ]; then
+  SYS_DIR="$WORKDIR/mnt/system"
+else
+  SYS_DIR="$WORKDIR/mnt"
+fi
+echo "Корень Android system: $SYS_DIR"
+
+echo "=== 4. Деблоат и патчи MIUI 14 ==="
+if [ -f "$PATCHES/debloat.txt" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=$(echo "$line" | tr -d '\r' | xargs || true)
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    if [ -e "$SYS_DIR/$line" ]; then
+      echo "Удаляем: $line"
+      sudo rm -rf "$SYS_DIR/$line"
+    fi
+  done < "$PATCHES/debloat.txt"
+fi
+
+if [ -f "$PATCHES/custom.prop" ]; then
+  echo "Добавляем твики в build.prop..."
+  sudo bash -c "echo '' >> '$SYS_DIR/build.prop'"
+  sudo bash -c "cat '$PATCHES/custom.prop' >> '$SYS_DIR/build.prop'"
+fi
+
+sync
+df -h "$WORKDIR/mnt"
+sudo umount "$WORKDIR/mnt"
+
+echo "=== 5. Ужимаем system.img под размер раздела A40 (<4600 MB) ==="
+e2fsck -fy "$WORKDIR/system.img"
+resize2fs -M "$WORKDIR/system.img"
+e2fsck -fy "$WORKDIR/system.img"
+
+IMG_BYTES=$(stat -c%s "$WORKDIR/system.img")
+IMG_MB=$((IMG_BYTES / 1024 / 1024))
+echo "Итоговый размер system.img: ${IMG_MB} MB"
+
+if [ "$IMG_MB" -gt 4600 ]; then
+  echo "ВНИМАНИЕ: system.img (${IMG_MB} MB) превышает ~4600 MB! Добавь больше приложений в patches/debloat.txt"
+  exit 1
+fi
+
+echo "=== 6. Конвертируем system.img -> system.new.dat.br ==="
+img2simg "$WORKDIR/system.img" "$WORKDIR/system_sparse.img"
+rm -f "$WORKDIR/system.img"
+
+python3 "$TOOLS/img2sdat/img2sdat.py" "$WORKDIR/system_sparse.img" -o "$WORKDIR/sdat" -v 4 -p system
+rm -f "$WORKDIR/system_sparse.img"
+
+brotli -q 5 "$WORKDIR/sdat/system.new.dat" -o "$WORKDIR/sdat/system.new.dat.br"
+rm -f "$WORKDIR/sdat/system.new.dat"
+
+echo "=== 7. Распаковываем базу LOS 20 и подменяем файлы ==="
+unzip -q "$WORKDIR/los.zip" -d "$WORKDIR/los"
+rm -f "$WORKDIR/los.zip"
+
+cp -f "$WORKDIR/sdat/system.new.dat.br" "$WORKDIR/los/system.new.dat.br"
+cp -f "$WORKDIR/sdat/system.transfer.list" "$WORKDIR/los/system.transfer.list"
+: > "$WORKDIR/los/system.patch.dat"
+
+# Удаляем recovery.img, чтобы не перезаписать TWRP
+rm -f "$WORKDIR/los/recovery.img"
+UPDATER="$WORKDIR/los/META-INF/com/google/android/updater-script"
+if [ -f "$UPDATER" ]; then
+  sed -i '/recovery\.img/d' "$UPDATER"
+fi
+
+if [ "${SELINUX_PERMISSIVE:-true}" = "true" ]; then
+  echo "=== 8. Патчим boot.img (SELinux Permissive) ==="
+  MAGISK_URL=$(curl -s https://api.github.com/repos/topjohnwu/Magisk/releases/latest \
+    | grep "browser_download_url.*\.apk" | head -n 1 | cut -d '"' -f 4)
+  curl -fL -o "$WORKDIR/magisk.apk" "$MAGISK_URL"
+  unzip -p "$WORKDIR/magisk.apk" "lib/x86_64/libmagiskboot.so" > "$TOOLS/magiskboot"
+  chmod +x "$TOOLS/magiskboot"
+
+  mkdir -p "$WORKDIR/boot_mod"
+  cp "$WORKDIR/los/boot.img" "$WORKDIR/boot_mod/boot.img"
+  pushd "$WORKDIR/boot_mod" >/dev/null
+    "$TOOLS/magiskboot" unpack boot.img
+    if [ -f header ]; then
+      sed -i 's/androidboot.selinux=enforcing//g' header
+      sed -i '/^cmdline=/ s/$/ androidboot.selinux=permissive/' header
+      cat header
+    fi
+    "$TOOLS/magiskboot" repack boot.img new-boot.img
+    mv new-boot.img "$WORKDIR/los/boot.img"
+  popd >/dev/null
+fi
+
+echo "=== 9. Собираем финальный ZIP ==="
+OUT_ZIP="$OUTDIR/MIUI14-Frankenstein-a40-$(date +%Y%m%d-%H%M).zip"
+pushd "$WORKDIR/los" >/dev/null
+  zip -r1 "$OUT_ZIP" ./*
+popd >/dev/null
+
+ls -lh "$OUT_ZIP"
+echo "Готово!"
