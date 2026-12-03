@@ -1,0 +1,64 @@
+name: Build MIUI 14 Frankenstein for A40
+
+on:
+  workflow_dispatch:
+    inputs:
+      los_url:
+        description: 'https://github.com/gr1b0man/a40-miui14-frankenstein/releases/download/base-los20/lineage-20.0-20231123-UNOFFICIAL-a40.zip'
+        required: true
+      gsi_url:
+        description: 'https://sourceforge.net/projects/mystic-gsi-updates/files/MIUI/Miui-sweet-13-V14.0.9.0.TKFMIXM-AB-20240527-MysticGSI.zip/download'
+        required: true
+      selinux_permissive:
+        description: 'Пропатчить boot.img в SELinux Permissive (для первого запуска)'
+        type: boolean
+        default: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            android-sdk-libsparse-utils \
+            brotli \
+            p7zip-full \
+            xz-utils \
+            e2fsprogs \
+            erofs-utils \
+            zip \
+            unzip \
+            curl \
+            python3 \
+            file
+
+      - name: Clone img2sdat
+        run: |
+          git clone --depth=1 https://github.com/xpirt/img2sdat.git tools/img2sdat
+
+      - name: Run build script
+        env:
+          LOS_URL: ${{ inputs.los_url }}
+          GSI_URL: ${{ inputs.gsi_url }}
+          SELINUX_PERMISSIVE: ${{ inputs.selinux_permissive }}
+        run: |
+          chmod +x scripts/build.sh
+          ./scripts/build.sh
+
+      - name: Upload flashable ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIUI14-Frankenstein-a40
+          path: out/*.zip
+          retention-days: 7
