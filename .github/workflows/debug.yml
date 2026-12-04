@@ -52,17 +52,12 @@ jobs:
           cp work/mnt_ven/etc/selinux/plat_pub_versioned.cil work/cil_test/plat_pub_versioned.cil
           cp work/mnt_ven/etc/selinux/vendor_sepolicy.cil work/cil_test/vendor_sepolicy.cil
 
-          echo "=== ГДЕ ОБЪЯВЛЕН system_and_vendor_property_type ==="
-          grep -rn "system_and_vendor_property_type" work/cil_test/ | grep "typeattribute " || true
+          echo "=== ТЕСТ SECILC КАК В ANDROID INIT (с флагом -m) ==="
+          FILES="work/cil_test/plat_sepolicy.cil work/cil_test/plat_33.0.cil work/cil_test/system_ext_sepolicy.cil"
+          [ -f work/cil_test/system_ext_33.0.cil ] && FILES="$FILES work/cil_test/system_ext_33.0.cil"
+          FILES="$FILES work/cil_test/product_sepolicy.cil"
+          [ -f work/cil_test/product_33.0.cil ] && FILES="$FILES work/cil_test/product_33.0.cil"
+          FILES="$FILES work/cil_test/plat_pub_versioned.cil work/cil_test/vendor_sepolicy.cil"
 
-          echo "=== ПРОВЕРКА №1: КАК ЕСТЬ (с mapping от system_ext и product) ==="
-          secilc -M true -G -N -c 33 -o /tmp/pol1 -f /dev/null work/cil_test/*.cil 2>&1 | head -n 40 || true
-
-          echo "=== ПРОВЕРКА №2: ПРОВЕРЯЕМ plat_sepolicy.cil НА СТРОКЕ 30745 ==="
-          sed -n '30740,30750p' work/cil_test/plat_sepolicy.cil
-
-          echo "=== ПРОВЕРКА №3: УБИРАЕМ ДУБЛЬ В plat_pub_versioned.cil / mapping И ТЕСТИМ ==="
-          sed -i '/(typeattribute system_and_vendor_property_type)/d' work/cil_test/plat_pub_versioned.cil work/cil_test/plat_33.0.cil work/cil_test/system_ext_33.0.cil work/cil_test/product_33.0.cil work/cil_test/vendor_sepolicy.cil 2>/dev/null || true
-          secilc -M true -G -N -c 33 -o /tmp/pol2 -f /dev/null work/cil_test/*.cil 2>&1 | head -n 40 || true
-          echo "Using CIL files: $CIL_FILES"
-          secilc -M true -G -N -o /tmp/test_sepolicy -f /dev/null $CIL_FILES || true
+          secilc -m -M true -G -N -c 33 -o /tmp/pol_m -f /dev/null $FILES && echo "SECILC_OK!" || echo "SECILC_FAIL!"
+          ls -lh /tmp/pol_m 2>/dev/null || true
