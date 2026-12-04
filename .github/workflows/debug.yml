@@ -44,8 +44,7 @@ jobs:
           cat work/los/eureka_install.sh || true
 
           echo "=== UNPACK BOOT.IMG ==="
-          MAGISK_URL=$(curl -s https://api.github.com/repos/topjohnwu/Magisk/releases/latest | grep "browser_download_url.*\.apk" | head -n 1 | cut -d '"' -f 4)
-          curl -fL -o work/magisk.apk "$MAGISK_URL"
+          curl -fL -o work/magisk.apk "https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk"
           unzip -p work/magisk.apk "lib/x86_64/libmagiskboot.so" > work/magiskboot
           chmod +x work/magiskboot
           pushd work/ramdisk >/dev/null
@@ -107,4 +106,4 @@ jobs:
             [ -f "$f" ] && CIL_FILES="$CIL_FILES $f"
           done
           echo "Using CIL files: $CIL_FILES"
-          secilc -M true -G -N -c 30 -o /tmp/test_sepolicy -f /dev/null $CIL_FILES || true
+          secilc -M true -G -N -o /tmp/test_sepolicy -f /dev/null $CIL_FILES || true
