@@ -12,8 +12,11 @@ echo "=== 1. Скачиваем базу LOS 20 ==="
 curl -fL --retry 3 -o "$WORKDIR/los.zip" "$LOS_URL"
 
 echo "=== 2. Скачиваем MysticGSI ==="
+if echo "$GSI_URL" | grep -qE "pixeldrain\.com/u/"; then
+  GSI_URL="${GSI_URL/\/u\///api/file/}"
+  echo "Преобразована ссылка Pixeldrain: $GSI_URL"
+fi
 curl -fL --retry 3 -A "Mozilla/5.0" -o "$WORKDIR/gsi_archive" "$GSI_URL"
-
 FILE_TYPE=$(file -b "$WORKDIR/gsi_archive")
 echo "Тип скачанного GSI: $FILE_TYPE"
 if echo "$FILE_TYPE" | grep -qi "HTML"; then
@@ -89,10 +92,12 @@ if [ -f "$PATCHES/debloat.txt" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     line=$(echo "$line" | tr -d '\r' | xargs || true)
     [[ -z "$line" || "$line" == \#* ]] && continue
-    if [ -e "$SYS_DIR/$line" ]; then
-      echo "Удаляем: $line"
-      sudo rm -rf "$SYS_DIR/$line"
-    fi
+    for base in "$SYS_DIR" "$WORKDIR/mnt"; do
+      if [ -e "$base/$line" ] && [ ! -L "$base/$line" ]; then
+        echo "Удаляем: $base/$line"
+        sudo rm -rf "$base/$line"
+      fi
+    done
   done < "$PATCHES/debloat.txt"
 fi
 
@@ -127,7 +132,7 @@ rm -f "$WORKDIR/system.img"
 python3 "$TOOLS/img2sdat/img2sdat.py" "$WORKDIR/system_sparse.img" -o "$WORKDIR/sdat" -v 4 -p system
 rm -f "$WORKDIR/system_sparse.img"
 
-brotli -q 5 "$WORKDIR/sdat/system.new.dat" -o "$WORKDIR/sdat/system.new.dat.br"
+brotli -q 3 "$WORKDIR/sdat/system.new.dat" -o "$WORKDIR/sdat/system.new.dat.br"
 rm -f "$WORKDIR/sdat/system.new.dat"
 
 echo "=== 7. Распаковываем базу LOS 20 и подменяем файлы ==="
