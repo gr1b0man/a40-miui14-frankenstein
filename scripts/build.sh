@@ -12,33 +12,46 @@ echo "=== 1. Скачиваем базу LOS 20 ==="
 curl -fL --retry 3 -o "$WORKDIR/los.zip" "$LOS_URL"
 
 echo "=== 2. Скачиваем MysticGSI ==="
-if echo "$GSI_URL" | grep -qE "pixeldrain\.com/u/"; then
-  GSI_URL="${GSI_URL/\/u\///api/file/}"
-  echo "Преобразована ссылка Pixeldrain: $GSI_URL"
-fi
-curl -fL --retry 3 -A "Mozilla/5.0" -o "$WORKDIR/gsi_archive" "$GSI_URL"
-FILE_TYPE=$(file -b "$WORKDIR/gsi_archive")
+mkdir -p "$WORKDIR/gsi_dl"
+FIRST_PART=""
+idx=1
+for url in $GSI_URL; do
+  if echo "$url" | grep -qE "pixeldrain\.com/u/"; then
+    url="${url/\/u\///api/file/}"
+  fi
+  FNAME=$(basename "${url%%\?*}")
+  if [ -z "$FNAME" ] || [ "$FNAME" = "download" ]; then
+    FNAME="gsi_part_${idx}"
+  fi
+  DEST="$WORKDIR/gsi_dl/$FNAME"
+  echo "Скачиваем часть $idx: $url -> $DEST"
+  curl -fL --retry 3 -A "Mozilla/5.0" -o "$DEST" "$url"
+  if file -b "$DEST" | grep -qi "HTML"; then
+    echo "ОШИБКА: вместо образа скачалась HTML-страница ($url)!"
+    exit 1
+  fi
+  [ -z "$FIRST_PART" ] && FIRST_PART="$DEST"
+  idx=$((idx + 1))
+done
+
+FILE_TYPE=$(file -b "$FIRST_PART")
 echo "Тип скачанного GSI: $FILE_TYPE"
-if echo "$FILE_TYPE" | grep -qi "HTML"; then
-  echo "ОШИБКА: вместо образа скачалась HTML-страница! Проверь прямую ссылку."
-  exit 1
-fi
 
 echo "=== 3. Распаковываем GSI ==="
 if echo "$FILE_TYPE" | grep -qi "XZ compressed"; then
-  mv "$WORKDIR/gsi_archive" "$WORKDIR/gsi/gsi.img.xz"
+  mv "$FIRST_PART" "$WORKDIR/gsi/gsi.img.xz"
   xz -d -T0 "$WORKDIR/gsi/gsi.img.xz"
 elif echo "$FILE_TYPE" | grep -qi "7-zip"; then
-  7z x "$WORKDIR/gsi_archive" -o"$WORKDIR/gsi" -y
+  7z x "$FIRST_PART" -o"$WORKDIR/gsi" -y
 elif echo "$FILE_TYPE" | grep -qi "Zip archive"; then
-  unzip -o "$WORKDIR/gsi_archive" -d "$WORKDIR/gsi"
+  unzip -o "$FIRST_PART" -d "$WORKDIR/gsi"
 elif echo "$FILE_TYPE" | grep -qi "gzip compressed"; then
-  mv "$WORKDIR/gsi_archive" "$WORKDIR/gsi/gsi.img.gz"
+  mv "$FIRST_PART" "$WORKDIR/gsi/gsi.img.gz"
   gzip -d "$WORKDIR/gsi/gsi.img.gz"
 else
-  mv "$WORKDIR/gsi_archive" "$WORKDIR/gsi/gsi.img"
+  mv "$FIRST_PART" "$WORKDIR/gsi/gsi.img"
 fi
-rm -f "$WORKDIR/gsi_archive"
+rm -rf "$WORKDIR/gsi_dl"
 
 GSI_IMG=$(find "$WORKDIR/gsi" -maxdepth 3 -type f -name "*.img" | head -n 1)
 if [ -z "$GSI_IMG" ]; then
