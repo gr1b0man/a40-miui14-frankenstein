@@ -8,7 +8,7 @@ on:
         default: 'https://github.com/gr1b0man/a40-miui14-frankenstein/releases/download/base-los20/lineage-20.0-20231123-UNOFFICIAL-a40.zip'
         required: true
       gsi_url:
-        description: 'https://sourceforge.net/projects/mystic-gsi-updates/files/MIUI/Miui-sweet-13-V14.0.9.0.TKFMIXM-AB-20240527-MysticGSI.zip/download'
+        description: 'URL MIUI GSI'
         default: 'https://pixeldrain.com/api/file/TGwkWtTr'
         required: true
       selinux_permissive:
@@ -42,12 +42,17 @@ jobs:
             zip \
             unzip \
             curl \
-            python3 \
             file
+
       - name: Setup Python 3.10
         uses: actions/setup-python@v5
         with:
           python-version: '3.10'
+
+      - name: Clone img2sdat
+        run: |
+          git clone --depth=1 https://github.com/xpirt/img2sdat.git tools/img2sdat
+
       - name: Run build script
         env:
           LOS_URL: ${{ inputs.los_url }}
