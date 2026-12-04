@@ -39,6 +39,7 @@ jobs:
             xz-utils \
             e2fsprogs \
             erofs-utils \
+            secilc \
             zip \
             unzip \
             curl \
@@ -49,9 +50,10 @@ jobs:
         with:
           python-version: '3.10'
 
-      - name: Clone img2sdat
+      - name: Clone img2sdat & sdat2img
         run: |
           git clone --depth=1 https://github.com/xpirt/img2sdat.git tools/img2sdat
+          git clone --depth=1 https://github.com/xpirt/sdat2img.git tools/sdat2img
 
       - name: Run build script
         env:
