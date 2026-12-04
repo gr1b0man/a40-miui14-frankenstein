@@ -6,7 +6,7 @@ OUTDIR="$(pwd)/out"
 TOOLS="$(pwd)/tools"
 PATCHES="$(pwd)/patches"
 
-mkdir -p "$WORKDIR/los" "$WORKDIR/gsi" "$WORKDIR/mnt" "$WORKDIR/sdat" "$OUTDIR"
+mkdir -p "$WORKDIR/los" "$WORKDIR/gsi" "$WORKDIR/mnt" "$WORKDIR/mnt_ven" "$WORKDIR/sdat" "$WORKDIR/sdat_ven" "$WORKDIR/sys_cil" "$OUTDIR"
 
 echo "=== 1. Скачиваем базу LOS 20 ==="
 curl -fL --retry 3 -o "$WORKDIR/los.zip" "$LOS_URL"
@@ -73,12 +73,11 @@ FS_TYPE=$(file -b "$WORKDIR/system_raw.img")
 echo "Файловая система GSI: $FS_TYPE"
 
 if echo "$FS_TYPE" | grep -qi "EROFS"; then
-  echo "Обнаружен EROFS! Извлекаем и пересобираем в EXT4 для ядра Eureka..."
+  echo "Обнаружен EROFS! Извлекаем и пересобираем в EXT4..."
   mkdir -p "$WORKDIR/erofs_ext"
   sudo fsck.erofs --extract="$WORKDIR/erofs_ext" "$WORKDIR/system_raw.img"
   rm -f "$WORKDIR/system_raw.img"
 
-  # Создаём EXT4 образ на 5.2 ГБ с запасом, потом ужмём
   truncate -s 5200M "$WORKDIR/system.img"
   mkfs.ext4 -F -L system "$WORKDIR/system.img"
   sudo mount -o loop,rw "$WORKDIR/system.img" "$WORKDIR/mnt"
@@ -89,7 +88,7 @@ else
   e2fsck -fy "$WORKDIR/system.img" || true
   sudo mount -o loop,rw "$WORKDIR/system.img" "$WORKDIR/mnt"
 fi
-# Определяем корень системы (SAR)
+
 if [ -f "$WORKDIR/mnt/system/build.prop" ]; then
   SYS_DIR="$WORKDIR/mnt/system"
 else
@@ -98,7 +97,6 @@ fi
 echo "Корень Android system: $SYS_DIR"
 
 echo "=== 4. Деблоат и патчи MIUI 14 ==="
-ls "$SYS_DIR/app" "$SYS_DIR/priv-app" "$WORKDIR/mnt/product/app" "$WORKDIR/mnt/product/priv-app" "$WORKDIR/mnt/product/data-app" 2>/dev/null || true
 if [ -f "$PATCHES/debloat.txt" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     line=$(echo "$line" | tr -d '\r' | xargs || true)
@@ -118,6 +116,16 @@ if [ -f "$PATCHES/custom.prop" ]; then
   sudo bash -c "cat '$PATCHES/custom.prop' >> '$SYS_DIR/build.prop'"
 fi
 
+# Копируем CIL-политики из system для последующей проверки/фикса vendor
+cp "$SYS_DIR/etc/selinux/plat_sepolicy.cil" "$WORKDIR/sys_cil/plat_sepolicy.cil"
+cp "$SYS_DIR/etc/selinux/mapping/33.0.cil" "$WORKDIR/sys_cil/plat_33.0.cil"
+for d in "$WORKDIR/mnt" "$SYS_DIR"; do
+  [ -f "$d/system_ext/etc/selinux/system_ext_sepolicy.cil" ] && cp "$d/system_ext/etc/selinux/system_ext_sepolicy.cil" "$WORKDIR/sys_cil/system_ext_sepolicy.cil"
+  [ -f "$d/system_ext/etc/selinux/mapping/33.0.cil" ] && cp "$d/system_ext/etc/selinux/mapping/33.0.cil" "$WORKDIR/sys_cil/system_ext_33.0.cil"
+  [ -f "$d/product/etc/selinux/product_sepolicy.cil" ] && cp "$d/product/etc/selinux/product_sepolicy.cil" "$WORKDIR/sys_cil/product_sepolicy.cil"
+  [ -f "$d/product/etc/selinux/mapping/33.0.cil" ] && cp "$d/product/etc/selinux/mapping/33.0.cil" "$WORKDIR/sys_cil/product_33.0.cil"
+done
+
 sync
 df -h "$WORKDIR/mnt"
 sudo umount "$WORKDIR/mnt"
@@ -132,7 +140,7 @@ IMG_MB=$((IMG_BYTES / 1024 / 1024))
 echo "Итоговый размер system.img: ${IMG_MB} MB"
 
 if [ "$IMG_MB" -gt 4600 ]; then
-  echo "ВНИМАНИЕ: system.img (${IMG_MB} MB) превышает ~4600 MB! Добавь больше приложений в patches/debloat.txt"
+  echo "ВНИМАНИЕ: system.img (${IMG_MB} MB) превышает ~4600 MB!"
   exit 1
 fi
 
@@ -146,7 +154,7 @@ rm -f "$WORKDIR/system_sparse.img"
 brotli -q 3 "$WORKDIR/sdat/system.new.dat" -o "$WORKDIR/sdat/system.new.dat.br"
 rm -f "$WORKDIR/sdat/system.new.dat"
 
-echo "=== 7. Распаковываем базу LOS 20 и подменяем файлы ==="
+echo "=== 7. Распаковываем базу LOS 20 и подменяем system ==="
 unzip -q "$WORKDIR/los.zip" -d "$WORKDIR/los"
 rm -f "$WORKDIR/los.zip"
 
@@ -154,25 +162,102 @@ cp -f "$WORKDIR/sdat/system.new.dat.br" "$WORKDIR/los/system.new.dat.br"
 cp -f "$WORKDIR/sdat/system.transfer.list" "$WORKDIR/los/system.transfer.list"
 : > "$WORKDIR/los/system.patch.dat"
 
-# Удаляем recovery.img, чтобы не перезаписать TWRP
 rm -f "$WORKDIR/los/recovery.img"
 UPDATER="$WORKDIR/los/META-INF/com/google/android/updater-script"
 if [ -f "$UPDATER" ]; then
   sed -i '/recovery\.img/d' "$UPDATER"
 fi
 
+echo "=== 7.5. Чиним SELinux конфликты в vendor (secilc авто-фикс) ==="
+brotli -d "$WORKDIR/los/vendor.new.dat.br" -o "$WORKDIR/los/vendor.new.dat"
+python3 "$TOOLS/sdat2img/sdat2img.py" "$WORKDIR/los/vendor.transfer.list" "$WORKDIR/los/vendor.new.dat" "$WORKDIR/vendor.img" >/dev/null
+rm -f "$WORKDIR/los/vendor.new.dat"
+
+e2fsck -fy "$WORKDIR/vendor.img" || [ $? -le 1 ]
+sudo mount -o loop,rw "$WORKDIR/vendor.img" "$WORKDIR/mnt_ven"
+
+# Убираем старый precompiled_sepolicy, чтобы init гарантированно собрал политику из исправленных .cil и освободилось место
+sudo rm -f "$WORKDIR/mnt_ven/etc/selinux/precompiled_sepolicy"*
+
+cp "$WORKDIR/mnt_ven/etc/selinux/plat_pub_versioned.cil" "$WORKDIR/sys_cil/plat_pub_versioned.cil"
+cp "$WORKDIR/mnt_ven/etc/selinux/vendor_sepolicy.cil" "$WORKDIR/sys_cil/vendor_sepolicy.cil"
+
+python3 - "$WORKDIR/sys_cil" << 'EOF'
+import sys, os, re, subprocess
+
+cil_dir = sys.argv[1]
+ordered = [
+    "plat_sepolicy.cil",
+    "plat_33.0.cil",
+    "system_ext_sepolicy.cil",
+    "system_ext_33.0.cil",
+    "product_sepolicy.cil",
+    "product_33.0.cil",
+    "plat_pub_versioned.cil",
+    "vendor_sepolicy.cil",
+]
+files = [os.path.join(cil_dir, f) for f in ordered if os.path.exists(os.path.join(cil_dir, f))]
+vendor_cil = os.path.join(cil_dir, "vendor_sepolicy.cil")
+
+added = set()
+for i in range(100):
+    res = subprocess.run(
+        ["secilc", "-m", "-M", "true", "-G", "-N", "-c", "33", "-o", "/tmp/test_pol", "-f", "/dev/null"] + files,
+        capture_output=True, text=True
+    )
+    if res.returncode == 0:
+        print(f"SECILC_OK! Исправлено типов: {len(added)}")
+        sys.exit(0)
+
+    out = res.stderr + "\n" + res.stdout
+    m = re.search(r"Type (\S+) is invalid for role (\S+)", out)
+    if m:
+        t, r = m.group(1), m.group(2)
+        rule = f"(roletype {r} {t})"
+        if rule in added:
+            print("Зацикливание при фиксе:", out)
+            sys.exit(1)
+        print(f"[{i+1}] Добавляем в vendor_sepolicy.cil: {rule}")
+        with open(vendor_cil, "a") as f:
+            f.write(f"\n{rule}\n")
+        added.add(rule)
+    else:
+        print("Неизвестная ошибка secilc:")
+        print(out)
+        sys.exit(1)
+
+print("Превышен лимит итераций secilc!")
+sys.exit(1)
+EOF
+
+sudo cp "$WORKDIR/sys_cil/vendor_sepolicy.cil" "$WORKDIR/mnt_ven/etc/selinux/vendor_sepolicy.cil"
+sudo chmod 644 "$WORKDIR/mnt_ven/etc/selinux/vendor_sepolicy.cil"
+
+sync
+sudo umount "$WORKDIR/mnt_ven"
+e2fsck -fy "$WORKDIR/vendor.img" || [ $? -le 1 ]
+
+img2simg "$WORKDIR/vendor.img" "$WORKDIR/vendor_sparse.img"
+rm -f "$WORKDIR/vendor.img"
+python3 "$TOOLS/img2sdat/img2sdat.py" "$WORKDIR/vendor_sparse.img" -o "$WORKDIR/sdat_ven" -v 4 -p vendor
+rm -f "$WORKDIR/vendor_sparse.img"
+brotli -q 3 "$WORKDIR/sdat_ven/vendor.new.dat" -o "$WORKDIR/sdat_ven/vendor.new.dat.br"
+rm -f "$WORKDIR/sdat_ven/vendor.new.dat"
+
+cp -f "$WORKDIR/sdat_ven/vendor.new.dat.br" "$WORKDIR/los/vendor.new.dat.br"
+cp -f "$WORKDIR/sdat_ven/vendor.transfer.list" "$WORKDIR/los/vendor.transfer.list"
+: > "$WORKDIR/los/vendor.patch.dat"
+
 if [ "${SELINUX_PERMISSIVE:-true}" = "true" ]; then
   echo "=== 8. Патчим boot.img (SELinux Permissive) ==="
-  MAGISK_URL=$(curl -s https://api.github.com/repos/topjohnwu/Magisk/releases/latest \
-    | grep "browser_download_url.*\.apk" | head -n 1 | cut -d '"' -f 4)
-  curl -fL -o "$WORKDIR/magisk.apk" "$MAGISK_URL"
+  curl -fL -o "$WORKDIR/magisk.apk" "https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk"
   unzip -p "$WORKDIR/magisk.apk" "lib/x86_64/libmagiskboot.so" > "$TOOLS/magiskboot"
   chmod +x "$TOOLS/magiskboot"
 
   mkdir -p "$WORKDIR/boot_mod"
   cp "$WORKDIR/los/boot.img" "$WORKDIR/boot_mod/boot.img"
   pushd "$WORKDIR/boot_mod" >/dev/null
-    "$TOOLS/magiskboot" unpack boot.img
+    "$TOOLS/magiskboot" unpack -h boot.img
     if [ -f header ]; then
       sed -i 's/androidboot.selinux=enforcing//g' header
       sed -i '/^cmdline=/ s/$/ androidboot.selinux=permissive/' header
