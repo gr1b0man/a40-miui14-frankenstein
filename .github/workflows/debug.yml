@@ -15,95 +15,54 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y brotli p7zip-full unzip curl cpio secilc file
+          sudo apt-get install -y brotli p7zip-full unzip curl secilc
 
       - name: Setup Python 3.10
         uses: actions/setup-python@v5
         with:
           python-version: '3.10'
 
-      - name: Download tools and images
+      - name: Check CIL conflicts
         run: |
-          mkdir -p work/los work/gsi work/ramdisk work/mnt_los_sys work/mnt_los_ven work/mnt_gsi
+          mkdir -p work/los work/gsi work/mnt_ven work/mnt_gsi work/cil_test
           git clone --depth=1 https://github.com/xpirt/sdat2img.git work/sdat2img
 
-          curl -fL -o work/los.zip "https://github.com/gr1b0man/a40-miui14-frankenstein/releases/download/base-los20/lineage-20.0-20231123-UNOFFICIAL-a40.zip"
-          unzip -q work/los.zip -d work/los
+          curl -fL -s -o work/los.zip "https://github.com/gr1b0man/a40-miui14-frankenstein/releases/download/base-los20/lineage-20.0-20231123-UNOFFICIAL-a40.zip"
+          unzip -q work/los.zip vendor.new.dat.br vendor.transfer.list -d work/los
           rm -f work/los.zip
-
-          curl -fL -o work/miui-gsi.7z.001 "https://github.com/gr1b0man/a40-miui14-frankenstein/releases/download/base-gsi/miui-gsi.7z.001"
-          curl -fL -o work/miui-gsi.7z.002 "https://github.com/gr1b0man/a40-miui14-frankenstein/releases/download/base-gsi/miui-gsi.7z.002"
-          7z x work/miui-gsi.7z.001 -owork/gsi -y
-          rm -f work/miui-gsi.7z.*
-
-      - name: Inspect LOS20 boot, scripts and images
-        run: |
-          echo "=== UPDATER-SCRIPT ==="
-          cat work/los/META-INF/com/google/android/updater-script || true
-          echo "=== EUREKA_INSTALL.SH ==="
-          cat work/los/eureka_install.sh || true
-
-          echo "=== UNPACK BOOT.IMG ==="
-          curl -fL -o work/magisk.apk "https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk"
-          unzip -p work/magisk.apk "lib/x86_64/libmagiskboot.so" > work/magiskboot
-          chmod +x work/magiskboot
-          pushd work/ramdisk >/dev/null
-            ../magiskboot unpack -h ../los/boot.img
-            cat header || true
-            if [ -f ramdisk.cpio ]; then
-              mkdir root && pushd root >/dev/null
-                cpio -idmv < ../ramdisk.cpio 2>/dev/null || true
-                echo "=== RAMDISK FILES ==="
-                find . -maxdepth 3
-                echo "=== RAMDISK FSTAB / INIT ==="
-                cat fstab* init*.rc 2>/dev/null || true
-              popd >/dev/null
-            fi
-          popd >/dev/null
-
-          echo "=== EXTRACT & MOUNT LOS SYSTEM/VENDOR ==="
-          brotli -d work/los/system.new.dat.br -o work/los/system.new.dat
-          python3 work/sdat2img/sdat2img.py work/los/system.transfer.list work/los/system.new.dat work/los_sys.img
-          rm -f work/los/system.new.dat*
-
           brotli -d work/los/vendor.new.dat.br -o work/los/vendor.new.dat
-          python3 work/sdat2img/sdat2img.py work/los/vendor.transfer.list work/los/vendor.new.dat work/los_ven.img
+          python3 work/sdat2img/sdat2img.py work/los/vendor.transfer.list work/los/vendor.new.dat work/los_ven.img >/dev/null
           rm -f work/los/vendor.new.dat*
 
-          sudo mount -o loop,ro work/los_sys.img work/mnt_los_sys
-          sudo mount -o loop,ro work/los_ven.img work/mnt_los_ven
+          curl -fL -s -o work/miui-gsi.7z.001 "https://github.com/gr1b0man/a40-miui14-frankenstein/releases/download/base-gsi/miui-gsi.7z.001"
+          curl -fL -s -o work/miui-gsi.7z.002 "https://github.com/gr1b0man/a40-miui14-frankenstein/releases/download/base-gsi/miui-gsi.7z.002"
+          7z x work/miui-gsi.7z.001 -owork/gsi -y >/dev/null
+          rm -f work/miui-gsi.7z.*
+
+          sudo mount -o loop,ro work/los_ven.img work/mnt_ven
           GSI_IMG=$(find work/gsi -name "*.img" | head -n 1)
           sudo mount -o loop,ro "$GSI_IMG" work/mnt_gsi
 
-          echo "=== LOS SYSTEM ROOT ==="
-          ls -la work/mnt_los_sys
-          echo "=== GSI ROOT ==="
-          ls -la work/mnt_gsi
+          cp work/mnt_gsi/system/etc/selinux/plat_sepolicy.cil work/cil_test/plat_sepolicy.cil
+          cp work/mnt_gsi/system/etc/selinux/mapping/33.0.cil work/cil_test/plat_33.0.cil
+          cp work/mnt_gsi/system_ext/etc/selinux/system_ext_sepolicy.cil work/cil_test/system_ext_sepolicy.cil
+          cp work/mnt_gsi/system_ext/etc/selinux/mapping/33.0.cil work/cil_test/system_ext_33.0.cil 2>/dev/null || true
+          cp work/mnt_gsi/product/etc/selinux/product_sepolicy.cil work/cil_test/product_sepolicy.cil
+          cp work/mnt_gsi/product/etc/selinux/mapping/33.0.cil work/cil_test/product_33.0.cil 2>/dev/null || true
+          cp work/mnt_ven/etc/selinux/plat_pub_versioned.cil work/cil_test/plat_pub_versioned.cil
+          cp work/mnt_ven/etc/selinux/vendor_sepolicy.cil work/cil_test/vendor_sepolicy.cil
 
-          echo "=== SELINUX VERSIONS ==="
-          echo "LOS system:"; cat work/mnt_los_sys/system/etc/selinux/plat_sepolicy_vers.txt work/mnt_los_sys/etc/selinux/plat_sepolicy_vers.txt 2>/dev/null || true
-          echo "LOS vendor:"; cat work/mnt_los_ven/etc/selinux/plat_sepolicy_vers.txt 2>/dev/null || true
-          echo "GSI system:"; cat work/mnt_gsi/system/etc/selinux/plat_sepolicy_vers.txt work/mnt_gsi/etc/selinux/plat_sepolicy_vers.txt 2>/dev/null || true
+          echo "=== ГДЕ ОБЪЯВЛЕН system_and_vendor_property_type ==="
+          grep -rn "system_and_vendor_property_type" work/cil_test/ | grep "typeattribute " || true
 
-          echo "=== TEST SECILC COMPILE (GSI + LOS VENDOR) ==="
-          GSI_SYS="work/mnt_gsi/system"
-          [ ! -d "$GSI_SYS/etc/selinux" ] && GSI_SYS="work/mnt_gsi"
-          echo "GSI selinux files:"
-          ls -la "$GSI_SYS/etc/selinux" "work/mnt_gsi/system_ext/etc/selinux" "work/mnt_gsi/product/etc/selinux" 2>/dev/null || true
+          echo "=== ПРОВЕРКА №1: КАК ЕСТЬ (с mapping от system_ext и product) ==="
+          secilc -M true -G -N -c 33 -o /tmp/pol1 -f /dev/null work/cil_test/*.cil 2>&1 | head -n 40 || true
 
-          VERS=$(cat work/mnt_los_ven/etc/selinux/plat_sepolicy_vers.txt)
-          CIL_FILES=""
-          for f in \
-            "$GSI_SYS/etc/selinux/plat_sepolicy.cil" \
-            "$GSI_SYS/etc/selinux/mapping/${VERS}.cil" \
-            "$GSI_SYS/etc/selinux/mapping/${VERS}.compat.cil" \
-            "work/mnt_gsi/system_ext/etc/selinux/system_ext_sepolicy.cil" \
-            "work/mnt_gsi/system_ext/etc/selinux/mapping/${VERS}.cil" \
-            "work/mnt_gsi/product/etc/selinux/product_sepolicy.cil" \
-            "work/mnt_gsi/product/etc/selinux/mapping/${VERS}.cil" \
-            "work/mnt_los_ven/etc/selinux/plat_pub_versioned.cil" \
-            "work/mnt_los_ven/etc/selinux/vendor_sepolicy.cil"; do
-            [ -f "$f" ] && CIL_FILES="$CIL_FILES $f"
-          done
+          echo "=== ПРОВЕРКА №2: ПРОВЕРЯЕМ plat_sepolicy.cil НА СТРОКЕ 30745 ==="
+          sed -n '30740,30750p' work/cil_test/plat_sepolicy.cil
+
+          echo "=== ПРОВЕРКА №3: УБИРАЕМ ДУБЛЬ В plat_pub_versioned.cil / mapping И ТЕСТИМ ==="
+          sed -i '/(typeattribute system_and_vendor_property_type)/d' work/cil_test/plat_pub_versioned.cil work/cil_test/plat_33.0.cil work/cil_test/system_ext_33.0.cil work/cil_test/product_33.0.cil work/cil_test/vendor_sepolicy.cil 2>/dev/null || true
+          secilc -M true -G -N -c 33 -o /tmp/pol2 -f /dev/null work/cil_test/*.cil 2>&1 | head -n 40 || true
           echo "Using CIL files: $CIL_FILES"
           secilc -M true -G -N -o /tmp/test_sepolicy -f /dev/null $CIL_FILES || true
