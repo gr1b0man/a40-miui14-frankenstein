@@ -44,11 +44,10 @@ jobs:
             curl \
             python3 \
             file
-
-      - name: Clone img2sdat
-        run: |
-          git clone --depth=1 https://github.com/xpirt/img2sdat.git tools/img2sdat
-
+      - name: Setup Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
       - name: Run build script
         env:
           LOS_URL: ${{ inputs.los_url }}
