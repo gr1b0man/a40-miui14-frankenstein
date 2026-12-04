@@ -8,8 +8,8 @@ on:
         default: 'https://github.com/gr1b0man/a40-miui14-frankenstein/releases/download/base-los20/lineage-20.0-20231123-UNOFFICIAL-a40.zip'
         required: true
       gsi_url:
-        description: 'URL MIUI GSI'
-        default: 'https://pixeldrain.com/api/file/TGwkWtTr'
+        description: 'URL MIUI GSI (одна или несколько ссылок через пробел)'
+        default: 'https://github.com/gr1b0man/a40-miui14-frankenstein/releases/download/base-gsi/miui-gsi.7z.001 https://github.com/gr1b0man/a40-miui14-frankenstein/releases/download/base-gsi/miui-gsi.7z.002'
         required: true
       selinux_permissive:
         description: 'Пропатчить boot.img в SELinux Permissive (для первого запуска)'
