@@ -112,9 +112,9 @@ df -h "$WORKDIR/mnt"
 sudo umount "$WORKDIR/mnt"
 
 echo "=== 5. Ужимаем system.img под размер раздела A40 (<4600 MB) ==="
-e2fsck -fy "$WORKDIR/system.img"
+e2fsck -fy "$WORKDIR/system.img" || [ $? -le 1 ]
 resize2fs -M "$WORKDIR/system.img"
-e2fsck -fy "$WORKDIR/system.img"
+e2fsck -fy "$WORKDIR/system.img" || [ $? -le 1 ]
 
 IMG_BYTES=$(stat -c%s "$WORKDIR/system.img")
 IMG_MB=$((IMG_BYTES / 1024 / 1024))
