@@ -16,6 +16,9 @@ on:
         type: boolean
         default: true
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -64,9 +67,11 @@ jobs:
           chmod +x scripts/build.sh
           ./scripts/build.sh
 
-      - name: Upload flashable ZIP artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload test firmware to Draft Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: MIUI14-Frankenstein-a40
-          path: out/*.zip
-          retention-days: 7
+          tag_name: test-${{ github.run_number }}
+          name: MIUI 14 Frankenstein A40 (Test #${{ github.run_number }})
+          draft: true
+          files: out/*.zip
+          
