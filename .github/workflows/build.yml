@@ -4,7 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       los_url:
-        description: 'https://github.com/gr1b0man/a40-miui14-frankenstein/releases/download/base-los20/lineage-20.0-20231123-UNOFFICIAL-a40.zip'
+        description: 'URL базы LineageOS 20 для a40'
+        default: 'https://github.com/gr1b0man/a40-miui14-frankenstein/releases/download/base-los20/lineage-20.0-20231123-UNOFFICIAL-a40.zip'
         required: true
       gsi_url:
         description: 'https://sourceforge.net/projects/mystic-gsi-updates/files/MIUI/Miui-sweet-13-V14.0.9.0.TKFMIXM-AB-20240527-MysticGSI.zip/download'
