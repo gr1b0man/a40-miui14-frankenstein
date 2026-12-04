@@ -74,11 +74,8 @@ if echo "$FS_TYPE" | grep -qi "EROFS"; then
 else
   mv "$WORKDIR/system_raw.img" "$WORKDIR/system.img"
   e2fsck -fy "$WORKDIR/system.img" || true
-  # Расширяем немного на случай модификаций
-  resize2fs "$WORKDIR/system.img" 5200M || true
   sudo mount -o loop,rw "$WORKDIR/system.img" "$WORKDIR/mnt"
 fi
-
 # Определяем корень системы (SAR)
 if [ -f "$WORKDIR/mnt/system/build.prop" ]; then
   SYS_DIR="$WORKDIR/mnt/system"
@@ -88,6 +85,7 @@ fi
 echo "Корень Android system: $SYS_DIR"
 
 echo "=== 4. Деблоат и патчи MIUI 14 ==="
+ls "$SYS_DIR/app" "$SYS_DIR/priv-app" "$WORKDIR/mnt/product/app" "$WORKDIR/mnt/product/priv-app" "$WORKDIR/mnt/product/data-app" 2>/dev/null || true
 if [ -f "$PATCHES/debloat.txt" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     line=$(echo "$line" | tr -d '\r' | xargs || true)
@@ -113,7 +111,7 @@ sudo umount "$WORKDIR/mnt"
 
 echo "=== 5. Ужимаем system.img под размер раздела A40 (<4600 MB) ==="
 e2fsck -fy "$WORKDIR/system.img" || [ $? -le 1 ]
-resize2fs -M "$WORKDIR/system.img"
+resize2fs -M "$WORKDIR/system.img" || true
 e2fsck -fy "$WORKDIR/system.img" || [ $? -le 1 ]
 
 IMG_BYTES=$(stat -c%s "$WORKDIR/system.img")
