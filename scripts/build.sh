@@ -96,23 +96,6 @@ else
 fi
 echo "Корень Android system: $SYS_DIR"
 
-echo "=== PRE-POST-FS CHECK ==="
-echo "--- MIUI block/cust/fs props ---"
-sudo grep -rnE "block_device_path|cust_erofs|fstab|ro\.vndk" "$WORKDIR/mnt/system/build.prop" "$WORKDIR/mnt/product/etc/build.prop" "$WORKDIR/mnt/system_ext/etc/build.prop" 2>/dev/null || true
-
-echo "--- SELINUX VERS & CONTEXTS ---"
-mkdir -p "$WORKDIR/diag_los" "$WORKDIR/diag_ven"
-unzip -q "$WORKDIR/los.zip" "vendor.*" -d "$WORKDIR/diag_los"
-brotli -d "$WORKDIR/diag_los/vendor.new.dat.br" -o "$WORKDIR/diag_los/vendor.new.dat"
-python3 "$TOOLS/sdat2img/sdat2img.py" "$WORKDIR/diag_los/vendor.transfer.list" "$WORKDIR/diag_los/vendor.new.dat" "$WORKDIR/diag_los/vendor.img" >/dev/null
-sudo mount -o loop,ro "$WORKDIR/diag_los/vendor.img" "$WORKDIR/diag_ven"
-sudo cat "$WORKDIR/diag_ven/etc/selinux/plat_sepolicy_vers.txt" || true
-echo ""
-echo "--- LOS init.exynos7885.rc (early-init .. late-fs) ---"
-sudo sed -n '/^on early-init/,/^on post-fs-data/p' "$WORKDIR/diag_ven/etc/init/init.exynos7885.rc" || true
-sudo umount "$WORKDIR/diag_ven"
-exit 0
-
 echo "=== 4. Деблоат и патчи MIUI 14 ==="
 if [ -f "$PATCHES/debloat.txt" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
