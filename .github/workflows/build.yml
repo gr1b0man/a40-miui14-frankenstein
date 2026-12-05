@@ -67,10 +67,9 @@ jobs:
           chmod +x scripts/build.sh
           ./scripts/build.sh
 
-      - name: Upload to GitHub Releases
-        uses: softprops/action-gh-release@v2
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: build-${{ github.run_number }}
-          name: MIUI 14 Frankenstein build #${{ github.run_number }}
-          files: out/*.zip
-          prerelease: true
+          name: MIUI14-Frankenstein-a40
+          path: out/*.zip
+          compression-level: 0
