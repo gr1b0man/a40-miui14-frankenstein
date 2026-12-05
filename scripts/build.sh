@@ -97,32 +97,32 @@ fi
 echo "Корень Android system: $SYS_DIR"
 echo "=== DIAGNOSTIC DUMP ==="
 echo "--- ROOT GSI ---"
-ls -la "$WORKDIR/mnt"
+sudo ls -la "$WORKDIR/mnt"
 echo "--- SYS_DIR ---"
-ls -la "$SYS_DIR"
+sudo ls -la "$SYS_DIR"
 echo "--- INIT SCRIPTS IN GSI ---"
-ls -la "$SYS_DIR/etc/init" 2>/dev/null || true
-ls -la "$WORKDIR/mnt/product/etc/init" "$SYS_DIR/product/etc/init" 2>/dev/null || true
-ls -la "$WORKDIR/mnt/system_ext/etc/init" "$SYS_DIR/system_ext/etc/init" 2>/dev/null || true
+sudo ls -la "$SYS_DIR/etc/init" 2>/dev/null || true
+sudo ls -la "$WORKDIR/mnt/product/etc/init" "$SYS_DIR/product/etc/init" 2>/dev/null || true
+sudo ls -la "$WORKDIR/mnt/system_ext/etc/init" "$SYS_DIR/system_ext/etc/init" 2>/dev/null || true
 echo "--- GSI PROPS ---"
-grep -E "ro\.(vndk|treble|build\.version|product\.)" "$SYS_DIR/build.prop" | head -n 40
+sudo grep -E "ro\.(vndk|treble|build\.version|product\.)" "$SYS_DIR/build.prop" | head -n 40 || true
 echo "--- PHH / TREBLE FILES ---"
-ls -la "$SYS_DIR/bin/"*phh* "$SYS_DIR/bin/rw-system.sh" 2>/dev/null || true
+sudo ls -la "$SYS_DIR/bin/"*phh* "$SYS_DIR/bin/rw-system.sh" 2>/dev/null || true
 echo "--- LOS UPDATER-SCRIPT ---"
 unzip -p "$WORKDIR/los.zip" "META-INF/com/google/android/updater-script"
 echo "--- LOS BOOT RAMDISK ---"
 mkdir -p "$WORKDIR/diag_boot" && unzip -p "$WORKDIR/los.zip" boot.img > "$WORKDIR/diag_boot/boot.img"
 curl -sL -o "$WORKDIR/magisk.apk" "https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk"
 unzip -p "$WORKDIR/magisk.apk" "lib/x86_64/libmagiskboot.so" > "$TOOLS/magiskboot" && chmod +x "$TOOLS/magiskboot"
-(cd "$WORKDIR/diag_boot" && "$TOOLS/magiskboot" unpack -h boot.img && mkdir ram && cd ram && gzip -dc ../ramdisk.cpio | cpio -t 2>/dev/null || cpio -it < ../ramdisk.cpio 2>/dev/null)
+(cd "$WORKDIR/diag_boot" && "$TOOLS/magiskboot" unpack -h boot.img && mkdir -p ram && cd ram && (gzip -dc ../ramdisk.cpio | cpio -t 2>/dev/null || cpio -it < ../ramdisk.cpio 2>/dev/null || true))
 echo "--- LOS VENDOR FSTAB & SELINUX ---"
 mkdir -p "$WORKDIR/diag_los" "$WORKDIR/diag_ven"
 unzip -q "$WORKDIR/los.zip" "vendor.*" -d "$WORKDIR/diag_los"
 brotli -d "$WORKDIR/diag_los/vendor.new.dat.br" -o "$WORKDIR/diag_los/vendor.new.dat"
 python3 "$TOOLS/sdat2img/sdat2img.py" "$WORKDIR/diag_los/vendor.transfer.list" "$WORKDIR/diag_los/vendor.new.dat" "$WORKDIR/diag_los/vendor.img" >/dev/null
 sudo mount -o loop,ro "$WORKDIR/diag_los/vendor.img" "$WORKDIR/diag_ven"
-ls -la "$WORKDIR/diag_ven/etc/fstab"* "$WORKDIR/diag_ven/etc/selinux/"
-cat "$WORKDIR/diag_ven/etc/fstab"* 2>/dev/null || true
+sudo ls -la "$WORKDIR/diag_ven/etc/fstab"* "$WORKDIR/diag_ven/etc/selinux/" || true
+sudo cat "$WORKDIR/diag_ven/etc/fstab"* 2>/dev/null || true
 sudo umount "$WORKDIR/diag_ven"
 exit 0
 
