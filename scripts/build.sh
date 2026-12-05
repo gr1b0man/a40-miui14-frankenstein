@@ -126,9 +126,14 @@ for d in "$WORKDIR/mnt" "$SYS_DIR"; do
   [ -f "$d/product/etc/selinux/mapping/33.0.cil" ] && cp "$d/product/etc/selinux/mapping/33.0.cil" "$WORKDIR/sys_cil/product_33.0.cil"
 done
 
-echo "=== 4.5. Пересобираем чистый EXT4 (обход лимита resize2fs) ==="
-truncate -s 4800M "$WORKDIR/system_new.img"
-mkfs.ext4 -F -b 4096 -m 0 -L system "$WORKDIR/system_new.img"
+echo "=== 4.5. Пересобираем чистый EXT4 под ядро 4.4 и точный размер ==="
+USED_MIB=$(df -BM --output=used "$WORKDIR/mnt" | tail -n 1 | tr -dc '0-9')
+TARGET_MIB=$((USED_MIB + 120))
+echo "Занято в исходном system: ${USED_MIB} MiB -> создаём образ ${TARGET_MIB} MiB"
+
+truncate -s "${TARGET_MIB}M" "$WORKDIR/system_new.img"
+mkfs.ext4 -F -b 4096 -m 0 -N 32768 -O ^64bit,^metadata_csum,^metadata_csum_seed,^orphan_file,^has_journal -L system "$WORKDIR/system_new.img"
+
 mkdir -p "$WORKDIR/mnt_new"
 sudo mount -o loop,rw "$WORKDIR/system_new.img" "$WORKDIR/mnt_new"
 sudo cp -a "$WORKDIR/mnt/." "$WORKDIR/mnt_new/"
@@ -151,7 +156,7 @@ mv -f "$WORKDIR/system_new.img" "$WORKDIR/system.img"
 
 echo "=== 5. Ужимаем system.img под размер раздела A40 (<4.3 GB) ==="
 e2fsck -fy "$WORKDIR/system.img" || [ $? -le 1 ]
-resize2fs -M "$WORKDIR/system.img"
+resize2fs -M "$WORKDIR/system.img" || true
 e2fsck -fy "$WORKDIR/system.img" || [ $? -le 1 ]
 
 IMG_BYTES=$(stat -c%s "$WORKDIR/system.img")
@@ -161,14 +166,6 @@ echo "Итоговый размер system.img: ${IMG_MIB} MiB (${IMG_GB} GB)"
 
 if [ "$IMG_BYTES" -gt 4300000000 ]; then
   echo "ВНИМАНИЕ: system.img (${IMG_GB} GB) превышает 4.3 GB!"
-  exit 1
-fi
-IMG_BYTES=$(stat -c%s "$WORKDIR/system.img")
-IMG_MB=$((IMG_BYTES / 1024 / 1024))
-echo "Итоговый размер system.img: ${IMG_MB} MB"
-
-if [ "$IMG_MB" -gt 4600 ]; then
-  echo "ВНИМАНИЕ: system.img (${IMG_MB} MB) превышает ~4600 MB!"
   exit 1
 fi
 
