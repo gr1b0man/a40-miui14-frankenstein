@@ -179,7 +179,7 @@ rm -f "$WORKDIR/system.img"
 python3 "$TOOLS/img2sdat/img2sdat.py" "$WORKDIR/system_sparse.img" -o "$WORKDIR/sdat" -v 4 -p system
 rm -f "$WORKDIR/system_sparse.img"
 
-brotli -q 3 "$WORKDIR/sdat/system.new.dat" -o "$WORKDIR/sdat/system.new.dat.br"
+brotli -q 5 "$WORKDIR/sdat/system.new.dat" -o "$WORKDIR/sdat/system.new.dat.br"
 rm -f "$WORKDIR/sdat/system.new.dat"
 
 echo "=== 7. Распаковываем базу LOS 20 и подменяем system ==="
