@@ -49,7 +49,21 @@ elif echo "$FILE_TYPE" | grep -qi "gzip compressed"; then
   mv "$FIRST_PART" "$WORKDIR/gsi/gsi.img.gz"
   gzip -d "$WORKDIR/gsi/gsi.img.gz"
 else
-  mv "$FIRST_PART" "$WORKDIR/gsi/gsi.img"
+  mv "$WORKDIR/system_raw.img" "$WORKDIR/system_ro.img"
+  mkdir -p "$WORKDIR/mnt_ro"
+  sudo mount -o loop,ro "$WORKDIR/system_ro.img" "$WORKDIR/mnt_ro"
+  USED_DF=$(df -BM --output=used "$WORKDIR/mnt_ro" | tail -n 1 | tr -dc '0-9')
+  USED_DU=$(sudo du -sxBM "$WORKDIR/mnt_ro" | awk '{print $1}' | tr -dc '0-9')
+  USED_MIB=$(( USED_DF > USED_DU ? USED_DF : USED_DU ))
+  TARGET_MIB=$((USED_MIB + 250))
+  echo "Исходный образ: df=${USED_DF}M, du=${USED_DU}M -> создаём чистый rw EXT4 на ${TARGET_MIB}M"
+  truncate -s "${TARGET_MIB}M" "$WORKDIR/system.img"
+  mkfs.ext4 -F -b 4096 -m 0 -N 32768 -O ^64bit,^metadata_csum,^metadata_csum_seed,^orphan_file,^has_journal -L system "$WORKDIR/system.img"
+  sudo mount -o loop,rw "$WORKDIR/system.img" "$WORKDIR/mnt"
+  sudo cp -a "$WORKDIR/mnt_ro/." "$WORKDIR/mnt/"
+  sync
+  sudo umount "$WORKDIR/mnt_ro"
+  rm -f "$WORKDIR/system_ro.img"
 fi
 rm -rf "$WORKDIR/gsi_dl"
 
