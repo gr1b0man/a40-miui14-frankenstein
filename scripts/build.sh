@@ -95,35 +95,48 @@ else
   SYS_DIR="$WORKDIR/mnt"
 fi
 echo "Корень Android system: $SYS_DIR"
-echo "=== DIAGNOSTIC DUMP ==="
-echo "--- ROOT GSI ---"
-sudo ls -la "$WORKDIR/mnt"
-echo "--- SYS_DIR ---"
-sudo ls -la "$SYS_DIR"
-echo "--- INIT SCRIPTS IN GSI ---"
-sudo ls -la "$SYS_DIR/etc/init" 2>/dev/null || true
-sudo ls -la "$WORKDIR/mnt/product/etc/init" "$SYS_DIR/product/etc/init" 2>/dev/null || true
-sudo ls -la "$WORKDIR/mnt/system_ext/etc/init" "$SYS_DIR/system_ext/etc/init" 2>/dev/null || true
-echo "--- GSI PROPS ---"
-sudo grep -E "ro\.(vndk|treble|build\.version|product\.)" "$SYS_DIR/build.prop" | head -n 40 || true
-echo "--- PHH / TREBLE FILES ---"
-sudo ls -la "$SYS_DIR/bin/"*phh* "$SYS_DIR/bin/rw-system.sh" 2>/dev/null || true
-echo "--- LOS UPDATER-SCRIPT ---"
-unzip -p "$WORKDIR/los.zip" "META-INF/com/google/android/updater-script"
-echo "--- LOS BOOT RAMDISK ---"
-mkdir -p "$WORKDIR/diag_boot" && unzip -p "$WORKDIR/los.zip" boot.img > "$WORKDIR/diag_boot/boot.img"
-curl -sL -o "$WORKDIR/magisk.apk" "https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk"
-unzip -p "$WORKDIR/magisk.apk" "lib/x86_64/libmagiskboot.so" > "$TOOLS/magiskboot" && chmod +x "$TOOLS/magiskboot"
-(cd "$WORKDIR/diag_boot" && "$TOOLS/magiskboot" unpack -h boot.img && mkdir -p ram && cd ram && (gzip -dc ../ramdisk.cpio | cpio -t 2>/dev/null || cpio -it < ../ramdisk.cpio 2>/dev/null || true))
-echo "--- LOS VENDOR FSTAB & SELINUX ---"
+echo "=== DIAGNOSTIC DUMP 2 ==="
+echo "--- EUREKA INSTALL SH ---"
+unzip -p "$WORKDIR/los.zip" "eureka_install.sh" || true
+
+echo "--- LOS VENDOR BUILD.PROP ---"
 mkdir -p "$WORKDIR/diag_los" "$WORKDIR/diag_ven"
 unzip -q "$WORKDIR/los.zip" "vendor.*" -d "$WORKDIR/diag_los"
 brotli -d "$WORKDIR/diag_los/vendor.new.dat.br" -o "$WORKDIR/diag_los/vendor.new.dat"
 python3 "$TOOLS/sdat2img/sdat2img.py" "$WORKDIR/diag_los/vendor.transfer.list" "$WORKDIR/diag_los/vendor.new.dat" "$WORKDIR/diag_los/vendor.img" >/dev/null
 sudo mount -o loop,ro "$WORKDIR/diag_los/vendor.img" "$WORKDIR/diag_ven"
-sudo ls -la "$WORKDIR/diag_ven/etc/fstab"* "$WORKDIR/diag_ven/etc/selinux/" || true
-sudo cat "$WORKDIR/diag_ven/etc/fstab"* 2>/dev/null || true
+sudo grep -E "vndk|treble|board|platform|arch|abi|sdk|version|crypto|fbe|ro\.product" "$WORKDIR/diag_ven/build.prop" 2>/dev/null || true
 sudo umount "$WORKDIR/diag_ven"
+
+echo "--- GSI APEX ---"
+sudo ls -la "$WORKDIR/mnt/apex" "$SYS_DIR/apex" "$WORKDIR/mnt/system_ext/apex" 2>/dev/null || true
+
+echo "--- GSI KEY RC FILES ---"
+for f in \
+  "$WORKDIR/mnt/init.environ.rc" \
+  "$SYS_DIR/etc/init/mystic.rc" \
+  "$SYS_DIR/etc/init/permissiver.rc" \
+  "$SYS_DIR/etc/init/vndk.rc" \
+  "$SYS_DIR/etc/init/vold.rc" \
+  "$SYS_DIR/etc/init/apexd.rc" \
+  "$SYS_DIR/etc/init/init.secureboot.rc" \
+  "$SYS_DIR/etc/init/init.checkcpucp.rc" \
+  "$WORKDIR/mnt/system_ext/etc/init/init.gsi.rc" \
+  "$WORKDIR/mnt/system_ext/etc/init/init.miui.cust.rc" \
+  "$WORKDIR/mnt/system_ext/etc/init/checknv.rc" \
+  "$WORKDIR/mnt/product/etc/init/init.qti.display.rc" \
+  "$WORKDIR/mnt/product/etc/init/init.qseelogd.rc" \
+  "$WORKDIR/mnt/product/etc/init/qvirtmgr.rc"; do
+  if sudo test -f "$f"; then
+    echo ">>> $f <<<"
+    sudo cat "$f"
+  fi
+done
+
+echo ">>> init.miui.ext.rc <<<"
+sudo cat "$WORKDIR/mnt/system_ext/etc/init/init.miui.ext.rc" 2>/dev/null || true
+echo ">>> rw-system.sh (first 120 lines) <<<"
+sudo head -n 120 "$SYS_DIR/bin/rw-system.sh" 2>/dev/null || true
 exit 0
 
 echo "=== 4. Деблоат и патчи MIUI 14 ==="
