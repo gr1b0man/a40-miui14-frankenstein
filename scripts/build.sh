@@ -126,15 +126,43 @@ for d in "$WORKDIR/mnt" "$SYS_DIR"; do
   [ -f "$d/product/etc/selinux/mapping/33.0.cil" ] && cp "$d/product/etc/selinux/mapping/33.0.cil" "$WORKDIR/sys_cil/product_33.0.cil"
 done
 
+echo "=== 4.5. Пересобираем чистый EXT4 (обход лимита resize2fs) ==="
+truncate -s 4800M "$WORKDIR/system_new.img"
+mkfs.ext4 -F -b 4096 -m 0 -L system "$WORKDIR/system_new.img"
+mkdir -p "$WORKDIR/mnt_new"
+sudo mount -o loop,rw "$WORKDIR/system_new.img" "$WORKDIR/mnt_new"
+sudo cp -a "$WORKDIR/mnt/." "$WORKDIR/mnt_new/"
+
+# Проверяем, что SELinux-метки (xattrs) сохранились при копировании
+sudo python3 - << PYEOF
+import os
+for p in ["$WORKDIR/mnt_new/system/bin/init", "$WORKDIR/mnt_new/bin/init"]:
+    if os.path.exists(p):
+        ctx = os.getxattr(p, "security.selinux")
+        print(f"SELinux xattr OK ({p}): {ctx}")
+        break
+PYEOF
+
 sync
-df -h "$WORKDIR/mnt"
+df -h "$WORKDIR/mnt_new"
+sudo umount "$WORKDIR/mnt_new"
 sudo umount "$WORKDIR/mnt"
+mv -f "$WORKDIR/system_new.img" "$WORKDIR/system.img"
 
-echo "=== 5. Ужимаем system.img под размер раздела A40 (<4600 MB) ==="
+echo "=== 5. Ужимаем system.img под размер раздела A40 (<4.3 GB) ==="
 e2fsck -fy "$WORKDIR/system.img" || [ $? -le 1 ]
-resize2fs -M "$WORKDIR/system.img" || true
+resize2fs -M "$WORKDIR/system.img"
 e2fsck -fy "$WORKDIR/system.img" || [ $? -le 1 ]
 
+IMG_BYTES=$(stat -c%s "$WORKDIR/system.img")
+IMG_MIB=$((IMG_BYTES / 1024 / 1024))
+IMG_GB=$(awk "BEGIN {printf \"%.2f\", $IMG_BYTES / 1000000000}")
+echo "Итоговый размер system.img: ${IMG_MIB} MiB (${IMG_GB} GB)"
+
+if [ "$IMG_BYTES" -gt 4300000000 ]; then
+  echo "ВНИМАНИЕ: system.img (${IMG_GB} GB) превышает 4.3 GB!"
+  exit 1
+fi
 IMG_BYTES=$(stat -c%s "$WORKDIR/system.img")
 IMG_MB=$((IMG_BYTES / 1024 / 1024))
 echo "Итоговый размер system.img: ${IMG_MB} MB"
