@@ -96,24 +96,20 @@ else
 fi
 echo "Корень Android system: $SYS_DIR"
 
-echo "=== DIAGNOSTIC DUMP 3 ==="
-echo "--- permissiver.sh ---"
-sudo file "$SYS_DIR/bin/permissiver.sh" "$SYS_DIR/bin/vndk-detect" 2>/dev/null || true
-sudo cat "$SYS_DIR/bin/permissiver.sh" 2>/dev/null || true
-echo "--- vndk-detect (if text) ---"
-sudo head -c 4096 "$SYS_DIR/bin/vndk-detect" | tr -cd '\11\12\15\40-\176' || true
-echo ""
-echo "--- rw-system.sh (lines 121+) ---"
-sudo tail -n +121 "$SYS_DIR/bin/rw-system.sh" 2>/dev/null || true
+echo "=== PRE-POST-FS CHECK ==="
+echo "--- MIUI block/cust/fs props ---"
+sudo grep -rnE "block_device_path|cust_erofs|fstab|ro\.vndk" "$WORKDIR/mnt/system/build.prop" "$WORKDIR/mnt/product/etc/build.prop" "$WORKDIR/mnt/system_ext/etc/build.prop" 2>/dev/null || true
 
-echo "--- LOS VENDOR INIT RC ---"
+echo "--- SELINUX VERS & CONTEXTS ---"
 mkdir -p "$WORKDIR/diag_los" "$WORKDIR/diag_ven"
 unzip -q "$WORKDIR/los.zip" "vendor.*" -d "$WORKDIR/diag_los"
 brotli -d "$WORKDIR/diag_los/vendor.new.dat.br" -o "$WORKDIR/diag_los/vendor.new.dat"
 python3 "$TOOLS/sdat2img/sdat2img.py" "$WORKDIR/diag_los/vendor.transfer.list" "$WORKDIR/diag_los/vendor.new.dat" "$WORKDIR/diag_los/vendor.img" >/dev/null
 sudo mount -o loop,ro "$WORKDIR/diag_los/vendor.img" "$WORKDIR/diag_ven"
-sudo ls -la "$WORKDIR/diag_ven/etc/init/hw/" "$WORKDIR/diag_ven/etc/init/" 2>/dev/null || true
-sudo cat "$WORKDIR/diag_ven/etc/init/hw/init."*".rc" 2>/dev/null || true
+sudo cat "$WORKDIR/diag_ven/etc/selinux/plat_sepolicy_vers.txt" || true
+echo ""
+echo "--- LOS init.exynos7885.rc (early-init .. late-fs) ---"
+sudo sed -n '/^on early-init/,/^on post-fs-data/p' "$WORKDIR/diag_ven/etc/init/init.exynos7885.rc" || true
 sudo umount "$WORKDIR/diag_ven"
 exit 0
 
