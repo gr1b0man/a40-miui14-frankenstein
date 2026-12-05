@@ -10,7 +10,28 @@ mkdir -p "$WORKDIR/los" "$WORKDIR/gsi" "$WORKDIR/mnt" "$WORKDIR/mnt_ven" "$WORKD
 
 echo "=== 1. Скачиваем базу LOS 20 ==="
 curl -fL --retry 3 -o "$WORKDIR/los.zip" "$LOS_URL"
-
+echo "=== LOS20 INTERNALS DUMP ==="
+mkdir -p "$WORKDIR/d_los" "$WORKDIR/d_sys" "$WORKDIR/d_boot"
+unzip -q "$WORKDIR/los.zip" -d "$WORKDIR/d_los"
+curl -sL -o "$WORKDIR/magisk.apk" "https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk"
+unzip -p "$WORKDIR/magisk.apk" "lib/x86_64/libmagiskboot.so" > "$TOOLS/magiskboot" && chmod +x "$TOOLS/magiskboot"
+echo "--- ramdisk build.prop ---"
+(cd "$WORKDIR/d_boot" && cp "$WORKDIR/d_los/boot.img" . && "$TOOLS/magiskboot" unpack -h boot.img >/dev/null 2>&1 || true)
+(cd "$WORKDIR/d_boot" && mkdir -p ram && cd ram && cpio -idmu < ../ramdisk.cpio 2>/dev/null || true)
+cat "$WORKDIR/d_boot/ram/system/etc/ramdisk/build.prop" 2>/dev/null || true
+echo "--- dtb/dtbo fstab strings ---"
+strings "$WORKDIR/d_los/eureka_dtbo.img" | grep -A 3 -E "fstab|by-name/system|by-name/vendor|by-name/metadata|avb" | head -n 40 || true
+strings "$WORKDIR/d_los/eureka_dtb.img" | grep -A 3 -E "fstab|by-name/system|by-name/vendor|by-name/metadata|avb" | head -n 40 || true
+echo "--- LOS system root & init ---"
+brotli -d "$WORKDIR/d_los/system.new.dat.br" -o "$WORKDIR/d_los/system.new.dat"
+python3 "$TOOLS/sdat2img/sdat2img.py" "$WORKDIR/d_los/system.transfer.list" "$WORKDIR/d_los/system.new.dat" "$WORKDIR/d_los/system.img" >/dev/null
+sudo mount -o loop,ro "$WORKDIR/d_los/system.img" "$WORKDIR/d_sys"
+sudo ls -la "$WORKDIR/d_sys"
+sudo ls -la "$WORKDIR/d_sys/system"
+sudo ls -la "$WORKDIR/d_sys/system/etc/selinux"
+sudo grep -rnE "ro\.product\.|ro\.system\.|ro\.build\.version" "$WORKDIR/d_sys/system/build.prop" | head -n 25 || true
+sudo umount "$WORKDIR/d_sys"
+exit 0
 echo "=== 2. Скачиваем MysticGSI ==="
 mkdir -p "$WORKDIR/gsi_dl"
 FIRST_PART=""
